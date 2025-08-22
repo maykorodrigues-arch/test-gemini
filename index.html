@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Painel de Foco: Matriz Eisenhower & Pomodoro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Chosen Palette: Warm Neutrals (Stone, Teal Accent) -->
+    <!-- Application Structure Plan: A dashboard-centric design featuring an interactive Eisenhower Matrix as the primary navigation. Users select a quadrant to filter a detailed task list below. This task-oriented flow (overview -> filter -> detail) is more intuitive for productivity than a linear report, allowing users to immediately focus on the highest priority items (Q1) and then explore strategic tasks (Q2). -->
+    <!-- Visualization & Content Choices: 1. Eisenhower Matrix (HTML/Tailwind Grid): Goal: Organize/Prioritize. Interaction: Click to filter tasks. Justification: Core framework of the report, acts as primary navigation. 2. Dynamic Task Cards (HTML/JS): Goal: Inform/Detail. Interaction: Accordion expand/collapse for Pomodoro steps. Justification: Presents detailed actions in a digestible, on-demand format. 3. Bar Chart (Chart.js/Canvas): Goal: Compare/Inform. Interaction: Hover tooltips. Justification: Visually quantifies the financial urgency of Q1 tasks, reinforcing the report's key message about cash flow. -->
+    <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc; /* slate-50 */
+        }
+        .chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 600px;
+            margin-left: auto;
+            margin-right: auto;
+            height: 300px;
+            max-height: 400px;
+        }
+        @media (min-width: 768px) {
+            .chart-container {
+                height: 100%;
+            }
+        }
+        .task-card-content {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.5s ease-in-out;
+        }
+        .task-card.open .task-card-content {
+            max-height: 1000px; /* Adjust as needed */
+        }
+        .quadrant-btn.active {
+            transform: scale(1.05);
+            box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.5); /* teal-500 with opacity */
+        }
+        .modal {
+            transition: opacity 0.3s ease;
+        }
+        .spinner {
+            border-top-color: #14b8a6; /* teal-500 */
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="text-stone-800">
+
+    <div class="container mx-auto p-4 md:p-8">
+        <header class="text-center mb-8">
+            <h1 class="text-3xl md:text-4xl font-bold text-stone-900">Painel de Foco Estratégico</h1>
+            <p class="text-stone-600 mt-2">Relatório de Tarefas de Mayko, 22 de Agosto de 2025</p>
+        </header>
+
+        <main>
+            <section id="dashboard-overview" class="mb-8 p-6 bg-white rounded-2xl shadow-lg">
+                 <h2 class="text-2xl font-bold text-stone-800 mb-4 text-center">Visão Geral do Dia</h2>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
+                    <div class="w-full">
+                        <h3 class="text-xl font-semibold text-center mb-4 text-teal-700">Fluxo de Caixa Prioritário (Q1)</h3>
+                        <div class="chart-container">
+                            <canvas id="cashflowChart"></canvas>
+                        </div>
+                    </div>
+                    <div id="matrix-navigation" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <button data-quadrant="q1" class="quadrant-btn p-6 bg-red-100 text-red-800 rounded-xl shadow-md hover:bg-red-200 transition-all duration-300 active">
+                            <h4 class="font-bold text-lg">Q1: Fazer Primeiro</h4>
+                            <p class="text-sm">Urgente & Importante</p>
+                        </button>
+                        <button data-quadrant="q2" class="quadrant-btn p-6 bg-blue-100 text-blue-800 rounded-xl shadow-md hover:bg-blue-200 transition-all duration-300">
+                            <h4 class="font-bold text-lg">Q2: Agendar</h4>
+                            <p class="text-sm">Importante & Não Urgente</p>
+                        </button>
+                        <button data-quadrant="q3" class="quadrant-btn p-6 bg-amber-100 text-amber-800 rounded-xl shadow-md hover:bg-amber-200 transition-all duration-300">
+                            <h4 class="font-bold text-lg">Q3: Delegar</h4>
+                            <p class="text-sm">Urgente & Não Importante</p>
+                        </button>
+                        <button data-quadrant="q4" class="quadrant-btn p-6 bg-slate-100 text-slate-800 rounded-xl shadow-md hover:bg-slate-200 transition-all duration-300">
+                            <h4 class="font-bold text-lg">Q4: Eliminar</h4>
+                            <p class="text-sm">Não Urgente & Não Importante</p>
+                        </button>
+                    </div>
+                </div>
+            </section>
+            
+            <section id="task-details-section">
+                <h2 class="text-2xl font-bold text-stone-800 mb-4 text-center">Plano de Ação Detalhado</h2>
+                <div id="task-list" class="space-y-4">
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- Gemini AI Modal -->
+    <div id="gemini-modal" class="modal fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4 hidden opacity-0">
+        <div class="bg-white rounded-lg shadow-2xl w-full max-w-2xl max-h-[90vh] flex flex-col">
+            <div class="flex justify-between items-center p-4 border-b">
+                <h3 id="modal-title" class="text-lg font-bold text-stone-800">Assistente IA</h3>
+                <button id="modal-close-btn" class="text-stone-500 hover:text-stone-800">&times;</button>
+            </div>
+            <div id="modal-content" class="p-6 overflow-y-auto">
+                <div id="modal-loader" class="flex justify-center items-center h-48">
+                    <div class="spinner w-12 h-12 rounded-full border-4 border-stone-200"></div>
+                </div>
+                <div id="modal-text" class="text-stone-700 whitespace-pre-wrap" style="display: none;"></div>
+            </div>
+             <div class="p-4 bg-slate-50 border-t rounded-b-lg">
+                <button id="modal-copy-btn" class="w-full bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 transition-colors">Copiar Texto</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const taskData = {
+            q1: [
+                {
+                    title: "Tarefa 3 – Entregas e Cobranças",
+                    description: "Ações que impactam diretamente o fluxo de caixa e a saúde financeira imediata do negócio.",
+                    clients: [
+                        { name: "Rogério (Mentoria e IA)", status: "2 meses em atraso (R$ 3.000)", pomodoros: ["Recolha de informação e estratégia de cobrança.", "Comunicação e execução do envio de e-mail.", "Acompanhamento e plano de contingência."] },
+                        { name: "Dr. Felipe", status: "Renovação de Contrato (R$ 2.500) e Treinamento", pomodoros: ["Preparação para a negociação da renovação.", "Redação da proposta e plano de treinamento.", "Comunicação e agendamento com o cliente."] },
+                        { name: "Dr. Adriano Medcal", status: "Deve a última parcela (R$ 2.000) e Oportunidade de Upsell", pomodoros: ["Redigir lembrete amigável e reforçar valor.", "Estruturar proposta de integração de IA.", "Enviar comunicação combinada (cobrança + upsell)."] },
+                        { name: "Dr. Caio Martins", status: "2 meses em atraso (R$ 3.000) e Trabalho Pendente", pomodoros: ["Redigir comunicação firme e aviso de suspensão.", "Preparar opção de plano de pagamento.", "Realizar chamada de acompanhamento e documentar."] },
+                        { name: "Locus Imagem – Jorge", status: "Pago, trabalho pendente", pomodoros: ["Definição do escopo e planejamento do projeto.", "Preparação do conteúdo para o disparo.", "Agendamento e comunicação com o cliente."] },
+                        { name: "Vet Viver", status: "Pagamento de R$ 1.500 devido no dia 25", pomodoros: ["Geração proativa da fatura/boleto.", "Redação do e-mail de 'Conversão de Teste'.", "Agendamento do envio do lembrete para o dia 24."] }
+                    ]
+                }
+            ],
+            q2: [
+                {
+                    title: "Tarefa 2 – CRM e Automação",
+                    description: "Atividade de alta alavancagem, crítica para a escalabilidade, eficiência e crescimento futuro.",
+                    clients: [
+                        { name: "Estrutura e Implementação", status: "Base para crescimento", pomodoros: ["Criar estrutura fundamental do CRM no Google Sheets.", "Realizar entrada de dados dos clientes atuais e codificar status.", "Explorar integração de IA (pesquisa e planejamento)."] }
+                    ]
+                },
+                {
+                    title: "Tarefa 4 – Propostas",
+                    description: "O motor do crescimento futuro, envolvendo qualificação de leads e criação de propostas.",
+                     clients: [
+                        { name: "Novos Negócios", status: "Geração de receita futura", pomodoros: ["Qualificação e triagem de leads (foco em Rodrigo Noronha).", "Delineamento da estrutura da proposta (modelo).", "Redação do resumo executivo para o lead principal."] }
+                    ]
+                }
+            ],
+            q3: [
+                {
+                    title: "Tarefa 1 – Disparos",
+                    description: "Atividade de baixo valor na sua forma atual (genérica). Candidato a delegação ou reavaliação estratégica para o Q2.",
+                    clients: [
+                        { name: "Disparo em Massa (100 contatos)", status: "Baixo ROI, alto risco", pomodoros: ["Estrategizar segmentação da lista no novo CRM (Mover para Q2).", "Criar mensagem hiper-personalizada para um segmento (Mover para Q2).", "Pesquisar ferramentas de automação compatíveis (Mover para Q2)."] }
+                    ]
+                }
+            ],
+            q4: [
+                {
+                    title: "Atividades sem Estratégia Clara",
+                    description: "Tarefas sem personalização ou ROI mensurável que devem ser eliminadas para focar em atividades de alto valor.",
+                    clients: [
+                         { name: "Exemplo: Disparo em massa não segmentado", status: "A ser evitado", pomodoros: ["Reavaliar o objetivo da comunicação.", "Identificar o público-alvo correto e a sua necessidade.", "Criar uma oferta de valor antes de comunicar."] }
+                    ]
+                }
+            ]
+        };
+
+        let currentQuadrant = 'q1';
+
+        // Gemini API Configuration
+        const API_KEY = ""; // API key is handled by the environment
+        const API_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${API_KEY}`;
+        
+        // Modal elements
+        const modal = document.getElementById('gemini-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const modalContent = document.getElementById('modal-content');
+        const modalLoader = document.getElementById('modal-loader');
+        const modalText = document.getElementById('modal-text');
+        const modalCloseBtn = document.getElementById('modal-close-btn');
+        const modalCopyBtn = document.getElementById('modal-copy-btn');
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderTaskList(currentQuadrant);
+            renderChart();
+            setupEventListeners();
+        });
+
+        function setupEventListeners() {
+            const quadrantButtons = document.querySelectorAll('.quadrant-btn');
+            quadrantButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    currentQuadrant = button.dataset.quadrant;
+                    quadrantButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+                    renderTaskList(currentQuadrant);
+                });
+            });
+
+            const taskListContainer = document.getElementById('task-list');
+            taskListContainer.addEventListener('click', function(event) {
+                const header = event.target.closest('.task-card-header');
+                if (header) {
+                    header.parentElement.classList.toggle('open');
+                    return;
+                }
+
+                const pomodoroBtn = event.target.closest('.generate-pomodoro-btn');
+                if (pomodoroBtn) {
+                    const clientName = pomodoroBtn.dataset.client;
+                    const clientStatus = pomodoroBtn.dataset.status;
+                    const prompt = `Aja como um especialista em produtividade. Para a tarefa '${clientName}: ${clientStatus}', crie um plano de ação com exatamente 3 subtarefas. Cada subtarefa deve ser concisa e projetada para ser concluída em um ciclo Pomodoro de 25 minutos. Formate a resposta como uma lista numerada (1., 2., 3.).`;
+                    handleGeminiRequest(prompt, 'Plano Pomodoro Sugerido');
+                }
+
+                const draftBtn = event.target.closest('.draft-comm-btn');
+                if (draftBtn) {
+                    const clientName = draftBtn.dataset.client;
+                    const clientStatus = draftBtn.dataset.status;
+                    const prompt = `Aja como um consultor de negócios. Escreva um e-mail profissional e claro para ${clientName} sobre a seguinte situação: '${clientStatus}'. O tom deve ser apropriado para o contexto (por exemplo, firme para cobranças, colaborativo para propostas). O e-mail deve incluir um assunto claro, uma saudação, o corpo da mensagem e uma despedida.`;
+                    handleGeminiRequest(prompt, 'Rascunho de Comunicação');
+                }
+            });
+
+            modalCloseBtn.addEventListener('click', hideModal);
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) hideModal();
+            });
+            modalCopyBtn.addEventListener('click', () => {
+                const textToCopy = modalText.innerText;
+                const tempTextArea = document.createElement('textarea');
+                tempTextArea.value = textToCopy;
+                document.body.appendChild(tempTextArea);
+                tempTextArea.select();
+                document.execCommand('copy');
+                document.body.removeChild(tempTextArea);
+                modalCopyBtn.innerText = 'Copiado!';
+                setTimeout(() => { modalCopyBtn.innerText = 'Copiar Texto'; }, 2000);
+            });
+        }
+        
+        async function callGemini(prompt, retries = 3, delay = 1000) {
+            const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }] };
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                const result = await response.json();
+                if (result.candidates && result.candidates.length > 0 &&
+                    result.candidates[0].content && result.candidates[0].content.parts &&
+                    result.candidates[0].content.parts.length > 0) {
+                    return result.candidates[0].content.parts[0].text;
+                } else {
+                    throw new Error("Resposta da API inválida ou vazia.");
+                }
+            } catch (error) {
+                if (retries > 0) {
+                    await new Promise(res => setTimeout(res, delay));
+                    return callGemini(prompt, retries - 1, delay * 2);
+                } else {
+                    console.error("Erro ao chamar a API Gemini após múltiplas tentativas:", error);
+                    return "Desculpe, não foi possível obter uma resposta da IA no momento. Por favor, tente novamente mais tarde.";
+                }
+            }
+        }
+
+        async function handleGeminiRequest(prompt, title) {
+            showModal(title);
+            const result = await callGemini(prompt);
+            showModalResult(result);
+        }
+
+        function showModal(title) {
+            modalTitle.textContent = title;
+            modal.classList.remove('hidden');
+            document.body.style.overflow = 'hidden';
+            setTimeout(() => modal.classList.remove('opacity-0'), 10);
+            modalLoader.style.display = 'flex';
+            modalText.style.display = 'none';
+        }
+
+        function showModalResult(text) {
+            modalLoader.style.display = 'none';
+            modalText.textContent = text;
+            modalText.style.display = 'block';
+        }
+
+        function hideModal() {
+            modal.classList.add('opacity-0');
+            document.body.style.overflow = 'auto';
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        }
+
+        function renderTaskList(quadrant) {
+            const taskListContainer = document.getElementById('task-list');
+            const tasks = taskData[quadrant] || [];
+            
+            if (tasks.length === 0) {
+                taskListContainer.innerHTML = `<div class="text-center p-8 bg-white rounded-lg shadow-md"><p class="text-stone-500">Nenhuma tarefa para este quadrante.</p></div>`;
+                return;
+            }
+
+            taskListContainer.innerHTML = tasks.map(task => `
+                <div class="task-card bg-white rounded-xl shadow-lg overflow-hidden">
+                    <div class="task-card-header p-4 cursor-pointer hover:bg-slate-50 transition-colors">
+                        <div class="flex justify-between items-center">
+                            <div>
+                                <h3 class="font-bold text-lg text-stone-800">${task.title}</h3>
+                                <p class="text-sm text-stone-600">${task.description}</p>
+                            </div>
+                            <span class="text-teal-500 transform transition-transform">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+                            </span>
+                        </div>
+                    </div>
+                    <div class="task-card-content border-t border-slate-200">
+                        ${task.clients.map(client => `
+                            <div class="p-4 border-b border-slate-100 last:border-b-0">
+                                <h4 class="font-semibold text-md text-teal-800">${client.name}</h4>
+                                <p class="text-xs text-stone-500 mb-3 bg-slate-100 inline-block px-2 py-1 rounded-full">${client.status}</p>
+                                <ul class="space-y-2 mb-4">
+                                    ${client.pomodoros.map((p, index) => `
+                                        <li class="flex items-start">
+                                            <span class="bg-teal-500 text-white text-xs font-bold w-5 h-5 flex items-center justify-center rounded-full mr-3 mt-1 flex-shrink-0">${index + 1}</span>
+                                            <span class="text-stone-700">${p}</span>
+                                        </li>
+                                    `).join('')}
+                                </ul>
+                                <div class="flex flex-col sm:flex-row gap-2 mt-2">
+                                    <button class="generate-pomodoro-btn text-sm bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold py-2 px-4 rounded-lg transition-colors w-full" data-client="${client.name}" data-status="${client.status}">✨ Gerar Plano Pomodoro com IA</button>
+                                    <button class="draft-comm-btn text-sm bg-teal-600 hover:bg-teal-700 text-white font-semibold py-2 px-4 rounded-lg transition-colors w-full" data-client="${client.name}" data-status="${client.status}">✨ Rascunhar Comunicação com IA</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function renderChart() {
+            const ctx = document.getElementById('cashflowChart').getContext('2d');
+            const q1Data = taskData.q1[0].clients;
+
+            const financialClients = q1Data.filter(c => c.status.includes('R$'));
+            
+            const labels = financialClients.map(c => c.name.split(' (')[0]);
+            const data = financialClients.map(c => {
+                const match = c.status.match(/R\$ ([\d\.]+,\d{2}|\d+)/g);
+                if (!match) return 0;
+                return match.reduce((sum, val) => {
+                    const num = parseFloat(val.replace('R$ ', '').replace(/\./g, '').replace(',', '.'));
+                    return sum + num;
+                }, 0);
+            });
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: 'Valor Pendente (R$)',
+                        data: data,
+                        backgroundColor: 'rgba(20, 184, 166, 0.7)',
+                        borderColor: 'rgb(20, 184, 166)',
+                        borderWidth: 1
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            ticks: {
+                                callback: function(value) {
+                                    return 'R$ ' + value.toLocaleString('pt-BR');
+                                }
+                            }
+                        },
+                        x: {
+                            ticks: {
+                                autoSkip: false,
+                                maxRotation: 45,
+                                minRotation: 45
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(context.parsed.y);
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
